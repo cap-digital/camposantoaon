@@ -321,7 +321,15 @@ export function seriesPriority(values: number[], i: number): number {
   return values[i] > 0 ? 1 : 0;
 }
 
-export function DataLabels({ labels, fill = "var(--ink)" }: { labels: PlacedLabel[]; fill?: string }) {
+export function DataLabels({
+  labels,
+  fill = "var(--ink)",
+  halo = "var(--cr-surface)",
+}: {
+  labels: PlacedLabel[];
+  fill?: string;
+  halo?: string; // contorno na cor do fundo, para ler o rótulo sobre a linha
+}) {
   return (
     <g pointerEvents="none">
       {labels.map((l, i) => (
@@ -333,7 +341,7 @@ export function DataLabels({ labels, fill = "var(--ink)" }: { labels: PlacedLabe
           fontSize="10.5"
           fontWeight={600}
           fill={fill}
-          stroke="var(--cr-surface)"
+          stroke={halo}
           strokeWidth={3}
           paintOrder="stroke"
           className="tnum"

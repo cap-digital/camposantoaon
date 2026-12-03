@@ -1,8 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { DayPoint, fmtBRL, fmtNum } from "@/lib/metrics";
+import { DayPoint, fmtBRL, fmtCompact, fmtNum } from "@/lib/metrics";
 import { useWidth } from "./useWidth";
+import {
+  ChartTooltip,
+  DataLabels,
+  placeLabels,
+  seriesPriority,
+} from "@/app/cremacao/components/ui";
 
 type MetricKey = "cliques" | "investimento" | "impressoes";
 
@@ -40,7 +46,7 @@ export default function DailyChart({ data }: { data: DayPoint[] }) {
   const height = 260;
   const padL = 46;
   const padR = 16;
-  const padT = 18;
+  const padT = 26; // espaço para o rótulo do ponto mais alto
   const padB = 30;
 
   const w = Math.max(width, 280);
@@ -87,6 +93,21 @@ export default function DailyChart({ data }: { data: DayPoint[] }) {
     if (rem > 0 && rem < Math.ceil(xLabelEvery / 2)) xLabelIdx.delete(last - rem);
     xLabelIdx.add(last);
   }
+
+  // Rótulos de dados: um por dia, colocados por prioridade (último dia, pico,
+  // demais) e descartados quando colidiriam com outro rótulo.
+  const fmtLabel = (v: number) =>
+    metric === "investimento" ? "R$" + fmtCompact(v) : fmtCompact(v);
+  const labels = placeLabels(
+    data
+      .map((d, i) => ({
+        x: x(i),
+        y: y(d[metric]) - 8,
+        text: fmtLabel(d[metric]),
+        priority: seriesPriority(values, i),
+      })),
+    { x0: padL, x1: w - padR },
+  );
 
   const gradId = `grad-${metric}`;
 
@@ -142,7 +163,7 @@ export default function DailyChart({ data }: { data: DayPoint[] }) {
         </div>
       </div>
 
-      <div ref={ref} className="w-full select-none" style={{ touchAction: "pan-y" }}>
+      <div ref={ref} className="relative w-full select-none" style={{ touchAction: "pan-y" }}>
         {w > 0 && (
           <svg
             width={w}
@@ -237,6 +258,20 @@ export default function DailyChart({ data }: { data: DayPoint[] }) {
               />
             )}
 
+            {/* pontos e rótulos de dados */}
+            {data.length <= 62 &&
+              data.map((d, i) => (
+                <circle
+                  key={i}
+                  cx={x(i)}
+                  cy={y(d[metric])}
+                  r={2}
+                  fill={m.color}
+                  pointerEvents="none"
+                />
+              ))}
+            <DataLabels labels={labels} halo="var(--surface)" />
+
             {/* crosshair + hover */}
             {hp && (
               <g>
@@ -260,30 +295,14 @@ export default function DailyChart({ data }: { data: DayPoint[] }) {
             )}
           </svg>
         )}
-      </div>
-
-      {/* tooltip abaixo do gráfico — estável em mobile */}
-      <div
-        className="mt-2 h-6 text-[12.5px] flex items-center gap-2"
-        style={{ color: "var(--ink-2)" }}
-      >
-        {hp ? (
-          <>
-            <span
-              className="inline-block h-2.5 w-2.5 rounded-full"
-              style={{ background: m.color }}
-            />
-            <span className="tnum" style={{ color: "var(--ink-muted)" }}>
-              {hp.dateLabel}
-            </span>
-            <span className="font-semibold tnum" style={{ color: "var(--ink)" }}>
-              {m.fmt(hp[metric])}
-            </span>
-          </>
-        ) : (
-          <span style={{ color: "var(--ink-muted)" }}>
-            Passe o cursor ou toque no gráfico para ver o dia
-          </span>
+        {hp && (
+          <ChartTooltip
+            x={x(hover!)}
+            y={Math.max(padT + 20, y(hp[metric]))}
+            width={w}
+            title={hp.dateLabel}
+            rows={[{ label: m.label, value: m.fmt(hp[metric]), color: m.color }]}
+          />
         )}
       </div>
     </section>
