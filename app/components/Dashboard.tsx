@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { KeywordRow, RawRow, GOAL_CLIQUES, GOAL_INVESTIMENTO, MONTH_INDEX } from "@/lib/types";
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import { DemoRow, KeywordRow, RawRow, GOAL_CLIQUES, GOAL_INVESTIMENTO, MONTH_INDEX } from "@/lib/types";
 import {
   computeTotals,
   computeDaily,
@@ -21,13 +22,54 @@ import AdTable from "./AdTable";
 import MonthCompare from "./MonthCompare";
 import Funnel from "./Funnel";
 import KeywordTable from "./KeywordTable";
+import AgeGenderChart from "./AgeGenderChart";
 
 const ALL = "Todos";
+const ALL_PARAM = "todos";
+
+export type AonView = "geral" | "detalhamento";
+
+const VIEWS: { key: AonView; label: string; href: string }[] = [
+  { key: "geral", label: "Visão geral", href: "/aon" },
+  { key: "detalhamento", label: "Detalhamento", href: "/aon/detalhamento" },
+];
+
+// Troca entre as páginas levando o mês escolhido (?mes=…).
+function PageNav({ view, mesParam }: { view: AonView; mesParam: string | null }) {
+  return (
+    <nav
+      className="inline-flex items-center gap-1 p-1 rounded-full"
+      style={{ background: "rgba(255,255,255,0.16)", backdropFilter: "blur(4px)" }}
+      aria-label="Páginas do painel"
+    >
+      {VIEWS.map((v) => {
+        const on = v.key === view;
+        return (
+          <Link
+            key={v.key}
+            href={mesParam ? `${v.href}?mes=${encodeURIComponent(mesParam)}` : v.href}
+            aria-current={on ? "page" : undefined}
+            className="px-4 py-1.5 rounded-full text-[13.5px] font-semibold transition-all whitespace-nowrap"
+            style={
+              on
+                ? { background: "#fff", color: "var(--brand-deep)", boxShadow: "0 2px 8px rgba(40,30,10,0.22)" }
+                : { color: "rgba(255,255,255,0.92)" }
+            }
+          >
+            {v.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
 
 interface DashboardProps {
+  view: AonView;
   google: RawRow[];
   google2: RawRow[];
   keywords: KeywordRow[];
+  demographics: DemoRow[];
   currentMonth: string | null;
   updatedAt: string | null;
   ok: boolean;
@@ -72,9 +114,11 @@ export function Monogram() {
 }
 
 export default function Dashboard({
+  view,
   google,
   google2,
   keywords,
+  demographics,
   currentMonth,
   updatedAt,
   ok,
@@ -95,6 +139,24 @@ export default function Dashboard({
   const [selected, setSelected] = useState(defaultMonth);
   const isAll = selected === ALL;
 
+  // O mês fica na URL (?mes=…) para sobreviver ao F5 e à troca de página.
+  // Lido no cliente para as páginas continuarem estáticas (ISR).
+  useEffect(() => {
+    const mes = new URLSearchParams(window.location.search).get("mes");
+    if (!mes) return;
+    if (mes.toLowerCase() === ALL_PARAM) setSelected(ALL);
+    else if (monthSummaries.some((m) => m.mes === mes)) setSelected(mes);
+  }, [monthSummaries]);
+
+  function selectMonth(m: string) {
+    setSelected(m);
+    const url = new URL(window.location.href);
+    if (m === defaultMonth) url.searchParams.delete("mes");
+    else url.searchParams.set("mes", m === ALL ? ALL_PARAM : m);
+    window.history.replaceState(null, "", url.toString());
+  }
+  const mesParam = selected === defaultMonth ? null : isAll ? ALL_PARAM : selected;
+
   const rows = useMemo(
     () => (isAll ? allRows : allRows.filter((r) => r.Mes === selected)),
     [allRows, selected, isAll],
@@ -104,6 +166,10 @@ export default function Dashboard({
   const monthKeywords = useMemo(
     () => (isAll ? keywords : keywords.filter((k) => k.mes === selected)),
     [keywords, selected, isAll],
+  );
+  const monthDemographics = useMemo(
+    () => (isAll ? demographics : demographics.filter((d) => d.mes === selected)),
+    [demographics, selected, isAll],
   );
   const daily = useMemo(() => computeDaily(rows), [rows]);
   const groups = useMemo(() => computeByGroup(rows), [rows]);
@@ -193,11 +259,17 @@ export default function Dashboard({
               currentMonth={currentMonth}
               previousMonths={previousMonths}
               selected={selected}
-              onSelect={setSelected}
+              onSelect={selectMonth}
               allValue={ALL}
             />
           )}
         </header>
+
+        {hasData && (
+          <div className="mb-4 sm:mb-5">
+            <PageNav view={view} mesParam={mesParam} />
+          </div>
+        )}
 
         {!hasData ? (
           <div className="cs-card p-8 text-center">
@@ -210,83 +282,91 @@ export default function Dashboard({
           </div>
         ) : (
           <div className="space-y-4 sm:space-y-5">
-            <GoalProgress
-              investimento={totals.investimento}
-              cliques={totals.cliques}
-              goalInvestimento={goalInvest}
-              goalCliques={goalClicks}
-              scopeLabel={isAll ? `acumulado · ${nMonths} meses` : "por mês"}
-            />
-
-            {/* KPIs — 4 cartões */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-              <StatTile
-                label="Investimento"
-                value={fmtBRL(totals.investimento)}
-                accent="var(--brand-gold)"
-                sub={`Meta ${fmtBRL(goalInvest)}`}
-                delay={0}
-              />
-              <StatTile
-                label="Cliques"
-                value={fmtNum(totals.cliques)}
-                accent="var(--brand)"
-                sub={`Meta ${fmtNum(goalClicks)}`}
-                delta={deltas?.cliques}
-                delay={40}
-              />
-              <StatTile
-                label="CTR"
-                value={fmtPct(totals.ctr)}
-                accent="var(--cat-3)"
-                sub="Cliques ÷ impressões"
-                delta={deltas?.ctr}
-                delay={80}
-              />
-              <StatTile
-                label="CPC médio"
-                value={fmtBRL(totals.cpc, 2)}
-                accent="var(--cat-2)"
-                sub="Custo por clique"
-                delta={deltas?.cpc}
-                delay={120}
-              />
-            </div>
-
-            <DailyChart data={daily} />
-
-            <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-2">
-              <div className="min-w-0">
-                <GroupDonut groups={groups} />
-              </div>
-              <div className="min-w-0">
-                <AdTable
-                  ads={ads}
-                  groups={groups}
-                  missingMonths={monthsWithoutAds}
-                />
-              </div>
-            </div>
-
-            <MonthCompare
-              months={monthSummaries}
-              selected={selected}
-              onSelect={setSelected}
-            />
-
-            {/* Funil (40%) + Palavras-chave (60%) */}
-            <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-5">
-              <div className="min-w-0 lg:col-span-2">
-                <Funnel
-                  impressoes={totals.impressoes}
+            {view === "geral" ? (
+              <>
+                <GoalProgress
+                  investimento={totals.investimento}
                   cliques={totals.cliques}
-                  conversoes={totals.conversoes}
+                  goalInvestimento={goalInvest}
+                  goalCliques={goalClicks}
+                  scopeLabel={isAll ? `acumulado · ${nMonths} meses` : "por mês"}
                 />
-              </div>
-              <div className="min-w-0 lg:col-span-3">
-                <KeywordTable keywords={monthKeywords} />
-              </div>
-            </div>
+
+                {/* KPIs — 4 cartões */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                  <StatTile
+                    label="Investimento"
+                    value={fmtBRL(totals.investimento)}
+                    accent="var(--brand-gold)"
+                    sub={`Meta ${fmtBRL(goalInvest)}`}
+                    delay={0}
+                  />
+                  <StatTile
+                    label="Cliques"
+                    value={fmtNum(totals.cliques)}
+                    accent="var(--brand)"
+                    sub={`Meta ${fmtNum(goalClicks)}`}
+                    delta={deltas?.cliques}
+                    delay={40}
+                  />
+                  <StatTile
+                    label="CTR"
+                    value={fmtPct(totals.ctr)}
+                    accent="var(--cat-3)"
+                    sub="Cliques ÷ impressões"
+                    delta={deltas?.ctr}
+                    delay={80}
+                  />
+                  <StatTile
+                    label="CPC médio"
+                    value={fmtBRL(totals.cpc, 2)}
+                    accent="var(--cat-2)"
+                    sub="Custo por clique"
+                    delta={deltas?.cpc}
+                    delay={120}
+                  />
+                </div>
+
+                <DailyChart data={daily} />
+              </>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-2">
+                  <div className="min-w-0">
+                    <GroupDonut groups={groups} />
+                  </div>
+                  <div className="min-w-0">
+                    <AdTable
+                      ads={ads}
+                      groups={groups}
+                      missingMonths={monthsWithoutAds}
+                    />
+                  </div>
+                </div>
+
+                <MonthCompare
+                  months={monthSummaries}
+                  selected={selected}
+                  onSelect={selectMonth}
+                />
+
+                {/* Funil (40%) + Palavras-chave (60%) */}
+                <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-5">
+                  <div className="min-w-0 lg:col-span-2">
+                    <Funnel
+                      impressoes={totals.impressoes}
+                      cliques={totals.cliques}
+                      conversoes={totals.conversoes}
+                    />
+                  </div>
+                  <div className="min-w-0 lg:col-span-3">
+                    <KeywordTable keywords={monthKeywords} />
+                  </div>
+                </div>
+
+                <AgeGenderChart rows={monthDemographics} />
+              </>
+            )}
           </div>
         )}
 

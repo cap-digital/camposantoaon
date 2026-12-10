@@ -1,13 +1,14 @@
 "use client";
 
-import Dashboard from "@/app/components/Dashboard";
+import Dashboard, { AonView } from "@/app/components/Dashboard";
 import { useFallbackData } from "@/app/components/useFallbackData";
-import { KeywordRow, RawRow } from "@/lib/types";
+import { DemoRow, KeywordRow, RawRow } from "@/lib/types";
 
 interface AonData {
   google: RawRow[];
   google2: RawRow[];
   keywords: KeywordRow[];
+  demographics: DemoRow[];
   currentMonth: string | null;
   updatedAt: string | null;
   ok: boolean;
@@ -15,7 +16,7 @@ interface AonData {
 
 // Invólucro do painel AON: se a página estática saiu sem dados, busca no
 // navegador (/api/aon) antes de mostrar o painel. O painel em si não muda.
-export default function AonPanel(initial: AonData) {
+export default function AonPanel({ view, ...initial }: AonData & { view: AonView }) {
   const { data, loading } = useFallbackData(initial, "/api/aon");
 
   if (loading) {
@@ -38,5 +39,5 @@ export default function AonPanel(initial: AonData) {
     );
   }
 
-  return <Dashboard {...data} />;
+  return <Dashboard view={view} {...data} />;
 }

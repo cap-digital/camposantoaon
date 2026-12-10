@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { ApiResponse, KeywordRow, MONTH_ORDER, RawRow, SheetRecord } from "./types";
+import { ApiResponse, DemoRow, KeywordRow, MONTH_ORDER, RawRow, SheetRecord } from "./types";
 
 const ENDPOINT =
   "https://cqrpbiepyeypbkizwacu.supabase.co/functions/v1/CampoSantoAON";
@@ -107,6 +107,33 @@ function aggregateKeywords(value: unknown): KeywordRow[] {
   return Array.from(map.values());
 }
 
+// Soma as abas de idade e gênero por mês × segmento (vêm por dia, ~3 mil linhas).
+function aggregateDemographics(
+  value: unknown,
+  field: string,
+  kind: DemoRow["kind"],
+): DemoRow[] {
+  if (!Array.isArray(value)) return [];
+  const map = new Map<string, DemoRow>();
+  for (const r of value) {
+    if (!r || typeof r !== "object") continue;
+    const row = r as SheetRecord;
+    const segment = str(row[field]);
+    const ts = Date.parse(str(pick(row, ALIASES.date)));
+    if (!segment || Number.isNaN(ts)) continue;
+    const mes = MONTH_ORDER[new Date(ts).getUTCMonth()];
+    const key = `${mes}|${segment}`;
+    let acc = map.get(key);
+    if (!acc) {
+      acc = { mes, kind, segment, clicks: 0, impressions: 0 };
+      map.set(key, acc);
+    }
+    acc.clicks += toNum(pick(row, ALIASES.clicks));
+    acc.impressions += toNum(pick(row, ALIASES.impressions));
+  }
+  return Array.from(map.values());
+}
+
 // Busca os dados no servidor (SSR). Feito no servidor para evitar CORS e manter
 // o painel funcional em refresh (F5) — as rotas são renderizadas a cada requisição.
 // O endpoint responde em ~5s, mas às vezes trava ~35s e devolve 500 (o Apps
@@ -157,6 +184,7 @@ export async function fetchCampaignData(): Promise<{
   google: RawRow[];
   google2: RawRow[];
   keywords: KeywordRow[];
+  demographics: DemoRow[];
   currentMonth: string | null;
   updatedAt: string | null;
   ok: boolean;
@@ -167,6 +195,10 @@ export async function fetchCampaignData(): Promise<{
     const google = normalizeAll(data.google);
     const google2 = normalizeAll(data.google2);
     const keywords = aggregateKeywords(data.googlekeywords);
+    const demographics = [
+      ...aggregateDemographics(data.googleage, "age_range_type", "idade"),
+      ...aggregateDemographics(data.googlegender, "gender_type", "genero"),
+    ];
 
     // O mês atual é o único presente na aba "google".
     const currentMonth = google.length > 0 ? google[0].Mes : null;
@@ -175,6 +207,7 @@ export async function fetchCampaignData(): Promise<{
       google,
       google2,
       keywords,
+      demographics,
       currentMonth,
       updatedAt: data.timestamp ?? null,
       ok: true,
@@ -185,6 +218,7 @@ export async function fetchCampaignData(): Promise<{
       google: [],
       google2: [],
       keywords: [],
+      demographics: [],
       currentMonth: null,
       updatedAt: null,
       ok: false,

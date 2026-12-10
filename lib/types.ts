@@ -25,6 +25,16 @@ export interface KeywordRow {
   conversions: number;
 }
 
+// Público (idade ou gênero) agregado por mês. As abas "Google_age" e
+// "Google_gender" vêm por dia, sem mês e sem cruzamento idade × gênero.
+export interface DemoRow {
+  mes: string;
+  kind: "idade" | "genero";
+  segment: string; // código do Google Ads (AGE_RANGE_18_24, FEMALE…)
+  clicks: number;
+  impressions: number;
+}
+
 // Registro cru, como chega do endpoint — chaves variam por aba.
 export type SheetRecord = Record<string, unknown>;
 
@@ -33,6 +43,8 @@ export interface ApiResponse {
   google: SheetRecord[]; // mês atual
   google2: SheetRecord[]; // meses anteriores
   googlekeywords?: SheetRecord[]; // palavras-chave (todos os meses, por dia)
+  googleage?: SheetRecord[]; // faixa etária (todos os meses, por dia)
+  googlegender?: SheetRecord[]; // gênero (todos os meses, por dia)
   timestamp?: string;
 }
 
