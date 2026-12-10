@@ -74,6 +74,120 @@ interface TipState {
   w: number;
 }
 
+const COL_HEIGHT = 168; // altura útil das colunas (px)
+
+// Faixa etária em colunas verticais. Cada coluna tem sua própria faixa da
+// grade e o rótulo fica acima dela, dentro dessa faixa: não há sobreposição.
+function ColumnChart({
+  title,
+  segs,
+  metric,
+  prefix,
+  tip,
+  onFocus,
+  onBlur,
+}: {
+  title: string;
+  segs: Seg[];
+  metric: Metric;
+  prefix: string;
+  tip: TipState | null;
+  onFocus: (key: string, el: HTMLElement, vertical?: boolean) => void;
+  onBlur: () => void;
+}) {
+  const max = Math.max(1e-9, ...segs.map((s) => s[metric]));
+  const total = segs.reduce((acc, s) => acc + (metric === "ctr" ? 0 : s[metric]), 0) || 1;
+
+  return (
+    <div className="min-w-0">
+      <h3
+        className="text-[11.5px] font-medium uppercase tracking-wide mb-2"
+        style={{ color: "var(--ink-muted)" }}
+      >
+        {title}
+      </h3>
+      {segs.length === 0 ? (
+        <p className="text-[13px] py-4" style={{ color: "var(--ink-muted)" }}>
+          Sem dados no período selecionado.
+        </p>
+      ) : (
+        <ul
+          className="grid gap-1.5 sm:gap-3"
+          style={{ gridTemplateColumns: `repeat(${segs.length}, minmax(0, 1fr))` }}
+        >
+          {segs.map((s) => {
+            const key = `${prefix}|${s.code}`;
+            const v = s[metric];
+            const on = tip?.key === key;
+            const dim = tip != null && tip.key.startsWith(prefix) && !on;
+            const unknown = UNKNOWN.test(s.code);
+            const h = v > 0 ? Math.max(3, (v / max) * COL_HEIGHT) : 0;
+            const bar = (el: HTMLElement) => el.querySelector("[data-bar]") as HTMLElement;
+            return (
+              <li
+                key={s.code}
+                tabIndex={0}
+                aria-label={`${s.label}: ${fmtMetric(metric, v)}`}
+                className="flex flex-col items-stretch rounded-lg pt-1 pb-1.5 outline-none transition-colors cursor-default"
+                style={{ background: on ? "rgba(138,109,53,0.07)" : "transparent" }}
+                onMouseEnter={(e) => onFocus(key, bar(e.currentTarget), true)}
+                onMouseLeave={onBlur}
+                onFocus={(e) => onFocus(key, bar(e.currentTarget), true)}
+                onBlur={onBlur}
+              >
+                {/* Área do gráfico: rótulo de dados logo acima da coluna. */}
+                <div
+                  className="flex flex-col items-center justify-end"
+                  style={{ height: COL_HEIGHT + 40 }}
+                >
+                  <span
+                    className="text-[12px] sm:text-[13px] font-semibold tnum leading-tight whitespace-nowrap"
+                    style={{ color: "var(--ink)" }}
+                  >
+                    {fmtMetric(metric, v)}
+                  </span>
+                  {metric !== "ctr" && (
+                    <span className="text-[10.5px] sm:text-[11.5px] tnum leading-tight" style={{ color: "var(--ink-muted)" }}>
+                      {fmtPct((v / total) * 100, 0)}
+                    </span>
+                  )}
+                  <span
+                    data-bar
+                    className="block w-full max-w-[44px] rounded-t-md mt-1"
+                    style={{
+                      height: h,
+                      background: unknown ? BAR_UNKNOWN : BAR,
+                      opacity: dim ? 0.45 : 1,
+                      transition: "height 0.35s ease, opacity 0.15s",
+                    }}
+                  />
+                </div>
+                <span
+                  className="block pt-1.5 text-center text-[11.5px] sm:text-[12.5px] leading-tight tnum"
+                  style={{
+                    color: unknown ? "var(--ink-muted)" : "var(--ink-2)",
+                    borderTop: "1px solid var(--hairline)",
+                  }}
+                >
+                  {unknown ? (
+                    <>
+                      Não
+                      <br />
+                      ident.
+                    </>
+                  ) : (
+                    s.label
+                  )}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function BarList({
   title,
   segs,
@@ -185,12 +299,21 @@ export default function AgeGenderChart({ rows }: { rows: DemoRow[] }) {
     return { idade: { cl, im }, genero: { cl: clG, im: imG } };
   }, [ages, genders]);
 
-  function focus(key: string, bar: HTMLElement | null) {
+  // Barras horizontais: tooltip na ponta da barra. Colunas: ao lado da
+  // coluna (direita, ou esquerda quando passa da metade do cartão).
+  function focus(key: string, bar: HTMLElement | null, vertical = false) {
     const wrap = wrapRef.current;
     if (!wrap || !bar) return;
     const wr = wrap.getBoundingClientRect();
     const r = bar.getBoundingClientRect();
-    setTip({ key, x: r.right - wr.left, y: r.top - wr.top + r.height / 2, w: wr.width });
+    let x = r.right - wr.left;
+    let y = r.top - wr.top + r.height / 2;
+    if (vertical) {
+      const center = r.left + r.width / 2 - wr.left;
+      x = center > wr.width * 0.55 ? r.left - wr.left : r.right - wr.left;
+      y = r.bottom - wr.top - Math.max(r.height, 24) / 2 - 12;
+    }
+    setTip({ key, x, y, w: wr.width });
   }
   const blur = () => setTip(null);
 
@@ -219,8 +342,8 @@ export default function AgeGenderChart({ rows }: { rows: DemoRow[] }) {
         />
       </div>
 
-      <div ref={wrapRef} className="relative grid grid-cols-1 gap-6 lg:grid-cols-2 lg:gap-8">
-        <BarList title="Faixa etária" segs={ages} metric={metric} prefix="idade" tip={tip} onFocus={focus} onBlur={blur} />
+      <div ref={wrapRef} className="relative grid grid-cols-1 gap-6 lg:grid-cols-[3fr_2fr] lg:gap-10">
+        <ColumnChart title="Faixa etária" segs={ages} metric={metric} prefix="idade" tip={tip} onFocus={focus} onBlur={blur} />
         <BarList title="Gênero" segs={genders} metric={metric} prefix="genero" tip={tip} onFocus={focus} onBlur={blur} />
 
         {tip && seg && (
